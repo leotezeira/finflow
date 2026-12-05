@@ -1,8 +1,12 @@
 import { useReducer, useState, useEffect, useMemo, useId } from "react";
 import Dashboard from "./Dashboard.jsx";
 import CategorySettings from "./CategorySettings.jsx";
+import BackupPanel from "./BackupPanel.jsx";
+import { SchedulePanel } from "./SchedulePanel.jsx";
+import { BudgetsPanel } from "./BudgetsPanel.jsx";
+import { TransfersPanel } from "./TransfersPanel.jsx";
 import { IncomePanel, ReservationsPanel } from "./MoneyPanels.jsx";
-import { accountInUse, accountSummary, categoryField, categoryKey, cleanCategory, formatMoney as fmtCurrency, genId, loadState, parseAmount, reducer, saveState, todayISO } from "./finance.js";
+import { accountInUse, accountSummary, categoryField, categoryKey, cleanCategory, formatMoney as fmtCurrency, genId, loadState, normalizeState, parseAmount, reducer, saveState, todayISO } from "./finance.js";
 import "./App.css";
 
 const PALETTE = {
@@ -22,6 +26,7 @@ const ICON_PATHS = {
   list:     "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   tag:      "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01",
   repeat:   "M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
+  calendar: "M3 5h18v16H3zM7 2v6M17 2v6M3 10h18M8 14h3m3 0h2m-8 3h3",
   reserve: "M3 7h18v14H3zM2 3h20v4H2zM10 11h4",
   wallet:   "M21 12V7H5a2 2 0 0 1 0-4h14v4M3 5v14a2 2 0 0 0 2 2h16v-5M18 12a2 2 0 0 0 0 4h4v-4z",
   moon:     "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z",
@@ -98,13 +103,13 @@ function Modal({ open, onClose, title, children }) {
    TRANSACTION FORM  (the critical fixed part)
 ═══════════════════════════════════════════════ */
 
-function TransactionForm({ initialType = "expense", state, dispatch, onClose, editing = null, preferredAccountId = null, lockType = false }) {
+function TransactionForm({ initialType = "expense", state, dispatch, onClose, editing = null, preferredAccountId = null, lockType = false, reservation = null }) {
   const [type, setType]       = useState(editing?.type ?? initialType);
   const [amount, setAmount]   = useState(editing?.amount != null ? String(editing.amount) : "");
   const [cat, setCat]         = useState(editing?.category ?? "");
-  const [desc, setDesc]       = useState(editing?.description ?? "");
+  const [desc, setDesc]       = useState(editing?.description ?? reservation?.name ?? "");
   const [date, setDate]       = useState(editing?.date ?? todayISO());
-  const [accId, setAccId]     = useState(editing?.accountId ?? preferredAccountId ?? (type === "income" ? "personal" : state.accounts[0]?.id) ?? "");
+  const [accId, setAccId]     = useState(editing?.accountId ?? reservation?.accountId ?? preferredAccountId ?? (type === "income" ? "personal" : state.accounts[0]?.id) ?? "");
   const [error, setError]     = useState("");
 
   const id = useId();
@@ -135,6 +140,15 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
       return;
     }
 
+    if (reservation && parsedAmount > reservation.amount) {
+      setError("El monto supera lo que queda reservado.");
+      return;
+    }
+    if (reservation && date > todayISO()) {
+      setError("Para registrar un pago, usá la fecha de hoy o una anterior.");
+      return;
+    }
+
     const tx = {
       id:          editing?.id ?? genId(),
       type,
@@ -145,7 +159,9 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
       accountId:   accId,
     };
 
-    dispatch({ type: editing ? "UPDATE_TX" : "ADD_TX", payload: tx });
+    dispatch(reservation
+      ? { type: "PAY_RESERVATION", payload: { reservationId: reservation.id, transaction: tx } }
+      : { type: editing ? "UPDATE_TX" : "ADD_TX", payload: tx });
     onClose();
   };
 
@@ -164,7 +180,11 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
   return (
     <form onSubmit={handleSubmit} style={{ display:"flex", flexDirection:"column", gap:18 }}>
 
-      {!lockType && <div style={{ display:"flex", borderRadius:14, overflow:"hidden", border:"1.5px solid var(--border)", padding:4, gap:4, background:"var(--surface)" }}>
+      {reservation && <div className="ff-reserve-payment-note">
+        <strong>{reservation.name}</strong>
+        <span>Quedan {fmtCurrency(reservation.amount)} reservados. Solo se descontará lo que registres como gasto.</span>
+      </div>}
+      {!lockType && !reservation && <div style={{ display:"flex", borderRadius:14, overflow:"hidden", border:"1.5px solid var(--border)", padding:4, gap:4, background:"var(--surface)" }}>
         {[
           { key:"expense", label:"Gasto",   bg:PALETTE.expense.solid, bgLight:PALETTE.expense.light },
           { key:"income",  label:"Ingreso", bg:PALETTE.income.solid,  bgLight:PALETTE.income.light  },
@@ -236,14 +256,14 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
       {/* Date */}
       <div>
         <label htmlFor={`${id}-date`} style={labelStyle}>Fecha</label>
-        <input id={`${id}-date`} type="date" value={date} onChange={e => setDate(e.target.value)}
+        <input id={`${id}-date`} type="date" max={reservation ? todayISO() : undefined} value={date} onChange={e => setDate(e.target.value)}
           style={inputStyle} required/>
       </div>
 
       {/* Account */}
       <div>
         <label htmlFor={`${id}-account`} style={labelStyle}>Cuenta</label>
-        <select id={`${id}-account`} value={accId} onChange={e => setAccId(e.target.value)} style={inputStyle}>
+        <select id={`${id}-account`} disabled={Boolean(reservation)} value={accId} onChange={e => setAccId(e.target.value)} style={inputStyle}>
           {!state.accounts.some(a => a.id === accId) && <option value={accId}>Cuenta anterior</option>}
           {state.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
@@ -270,7 +290,7 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
         onMouseDown={e => e.currentTarget.style.transform="scale(0.97)"}
         onMouseUp={e => e.currentTarget.style.transform="scale(1)"}
       >
-        {editing
+        {reservation ? "Registrar pago" : editing
           ? "Guardar cambios"
           : type === "expense" ? "Registrar gasto" : "Registrar ingreso"}
       </button>
@@ -425,7 +445,10 @@ function History({ state, dispatch, filterAccountId }) {
                       {tx.description}
                     </div>
                   )}
-                  <div style={{ fontSize:11, color:"var(--muted)", marginTop:2 }}>{tx.date}</div>
+                  <div style={{ fontSize:11, color:"var(--muted)", marginTop:2 }}>
+                    {tx.date}
+                    {state.reservePayments.some(p => p.transactionId === tx.id) && " · Pago desde reserva"}
+                  </div>
                 </div>
                 {/* Amount */}
                 <div style={{ fontWeight:900, fontSize:15, color:C.text, flexShrink:0, textAlign:"right" }}>
@@ -439,7 +462,9 @@ function History({ state, dispatch, filterAccountId }) {
                   }}>
                     <Ic n="edit" size={14}/>
                   </button>
-                  <button aria-label="Borrar movimiento" onClick={() => window.confirm("¿Borrar este movimiento?") && dispatch({ type:"DELETE_TX", payload:tx.id })} style={{
+                  <button aria-label="Borrar movimiento" onClick={() => window.confirm(state.reservePayments.some(p => p.transactionId === tx.id)
+                    ? "¿Borrar este gasto? El monto aplicado volverá a la reserva."
+                    : "¿Borrar este movimiento?") && dispatch({ type:"DELETE_TX", payload:tx.id })} style={{
                     padding:"5px 6px", borderRadius:8, border:"none", cursor:"pointer",
                     background:"transparent", color:"var(--muted)", display:"flex",
                   }}>
@@ -613,7 +638,7 @@ function Templates({ state, dispatch }) {
    SETTINGS
 ═══════════════════════════════════════════════ */
 
-function Settings({ state, dispatch }) {
+function Settings({ state, dispatch, onRestore }) {
   const [newAccName, setNewAccName] = useState("");
   const [newAccClr,  setNewAccClr]  = useState("#7c6af7");
 
@@ -633,6 +658,7 @@ function Settings({ state, dispatch }) {
     <div className="ff-stack">
       <CategorySettings kind="expense" state={state} dispatch={dispatch}/>
       <CategorySettings kind="income" state={state} dispatch={dispatch}/>
+      <BackupPanel state={state} dispatch={dispatch} onRestore={onRestore}/>
 
       {/* Accounts */}
       <div style={{ background:"var(--card)", border:"1px solid var(--border)", borderRadius:16, padding:18 }}>
@@ -748,13 +774,34 @@ const TABS = [
   { id:"history", label:"Historial", icon:"list" },
   { id:"income", label:"Ingresos", icon:"wallet" },
   { id:"reserves", label:"Reservas", icon:"reserve" },
-  { id:"templates", label:"Plantillas", icon:"repeat" },
+  { id:"planning", label:"Este mes", icon:"calendar" },
   { id:"settings", label:"Config", icon:"settings" },
 ];
 
 /* ═══════════════════════════════════════════════
    ROOT APP
 ═══════════════════════════════════════════════ */
+
+const PLAN_VIEWS = [
+  { id: "schedule", label: "Vencimientos" },
+  { id: "budgets", label: "Presupuestos" },
+  { id: "transfers", label: "Transferencias" },
+  { id: "templates", label: "Plantillas" },
+];
+
+function Planning({ state, dispatch, filterAccountId }) {
+  const [view, setView] = useState("schedule");
+  const props = { state, dispatch, filterAccountId };
+  return <div className="ff-planning">
+    <div className="ff-planning-nav" role="group" aria-label="Secciones de planificación">
+      {PLAN_VIEWS.map(item => <button key={item.id} type="button" aria-pressed={view === item.id} onClick={() => setView(item.id)}>{item.label}</button>)}
+    </div>
+    {view === "schedule" && <SchedulePanel {...props}/>}
+    {view === "budgets" && <BudgetsPanel {...props}/>}
+    {view === "transfers" && <TransfersPanel {...props}/>}
+    {view === "templates" && <Templates {...props}/>}
+  </div>;
+}
 
 export default function App() {
   const [state, dispatch] = useReducer(reducer, undefined, () => loadState());
@@ -764,6 +811,14 @@ export default function App() {
   const selectedAccount = state.accounts.some(a => a.id === filterAccId) ? filterAccId : null;
   const { available } = accountSummary(state, selectedAccount);
   const selectTab = destination => { setTab(destination); window.scrollTo(0, 0); };
+
+  function restoreBackup(restored) {
+    const next = normalizeState(restored);
+    if (!saveState(next)) return false;
+    setFilterAccId("all");
+    dispatch({ type:"RESTORE_BACKUP", payload:next });
+    return true;
+  }
 
   useEffect(() => { saveState(state); }, [state]);
   useEffect(() => { document.documentElement.dataset.theme = state.darkMode ? "dark" : "light"; }, [state.darkMode]);
@@ -779,7 +834,7 @@ export default function App() {
           <div className="ff-header-controls">
             <label>
               <span className="ff-sr-only">Filtrar vista por cuenta</span>
-              <select value={selectedAccount ?? "all"} onChange={e => setFilterAccId(e.target.value)}>
+              <select aria-label="Filtrar vista por cuenta" value={selectedAccount ?? "all"} onChange={e => setFilterAccId(e.target.value)}>
                 <option value="all">Todas las cuentas</option>
                 {state.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
@@ -792,12 +847,13 @@ export default function App() {
       </header>
 
       <main className="ff-main">
-        {tab === "dashboard" && <Dashboard state={state} filterAccountId={selectedAccount} onOpenReserves={() => selectTab("reserves")} onOpenIncome={() => selectTab("income")}/>}
+        {tab === "dashboard" && <Dashboard state={state} filterAccountId={selectedAccount} onOpenReserves={() => selectTab("reserves")} onOpenIncome={() => selectTab("income")} onOpenPlan={() => selectTab("planning")}/>}
         {tab === "history" && <History key={selectedAccount ?? "all"} state={state} dispatch={dispatch} filterAccountId={selectedAccount}/>}
         {tab === "income" && <IncomePanel state={state} dispatch={dispatch} onAddIncome={accountId => setTxModal({ type:"income", accountId, lockType:true })} onEditIncome={editing => setTxModal({ type:"income", editing, lockType:true })}/>}
-        {tab === "reserves" && <ReservationsPanel state={state} dispatch={dispatch} filterAccountId={selectedAccount}/>}
-        {tab === "templates" && <Templates state={state} dispatch={dispatch}/>}
-        {tab === "settings" && <Settings state={state} dispatch={dispatch}/>}
+        {tab === "reserves" && <ReservationsPanel state={state} dispatch={dispatch} filterAccountId={selectedAccount}
+          onPayReserve={reservation => setTxModal({ type:"expense", reservation, lockType:true })}/>}
+        {tab === "planning" && <Planning state={state} dispatch={dispatch} filterAccountId={selectedAccount}/>}
+        {tab === "settings" && <Settings state={state} dispatch={dispatch} onRestore={restoreBackup}/>}
       </main>
 
       <FAB onExpense={() => setTxModal({ type:"expense", accountId:selectedAccount })} onIncome={() => setTxModal({ type:"income", accountId:selectedAccount })}/>
@@ -810,8 +866,8 @@ export default function App() {
         </div>
       </nav>
 
-      {txModal && <Modal open onClose={() => setTxModal(null)} title={txModal.editing ? "Editar ingreso" : txModal.type === "income" ? "Nuevo ingreso" : "Nuevo gasto"}>
-        <TransactionForm initialType={txModal.type} preferredAccountId={txModal.accountId} lockType={txModal.lockType} editing={txModal.editing} state={state} dispatch={dispatch} onClose={() => setTxModal(null)}/>
+      {txModal && <Modal open onClose={() => setTxModal(null)} title={txModal.reservation ? "Pagar desde reserva" : txModal.editing ? "Editar ingreso" : txModal.type === "income" ? "Nuevo ingreso" : "Nuevo gasto"}>
+        <TransactionForm initialType={txModal.type} preferredAccountId={txModal.accountId} lockType={txModal.lockType} editing={txModal.editing} reservation={txModal.reservation} state={state} dispatch={dispatch} onClose={() => setTxModal(null)}/>
       </Modal>}
     </>
   );

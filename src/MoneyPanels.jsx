@@ -19,7 +19,7 @@ function Summary({ label, value, note, tone = "" }) {
   </div>;
 }
 
-export function ReservationsPanel({ state, dispatch, filterAccountId }) {
+export function ReservationsPanel({ state, dispatch, filterAccountId, onPayReserve }) {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [accountChoice, setAccountChoice] = useState("");
@@ -60,7 +60,7 @@ export function ReservationsPanel({ state, dispatch, filterAccountId }) {
       <p>Separá plata para un gasto futuro sin registrarlo todavía como egreso.</p>
     </header>
     <div className="mp-summaries">
-      <Summary label="Saldo total" value={balance} note="Ingresos menos gastos" />
+      <Summary label="Saldo total" value={balance} note={scoped ? "Movimientos y transferencias" : "Ingresos menos gastos"} />
       <Summary label="Reservado" value={reserved} tone="mp-violet" note="Para gastos futuros" />
       <Summary label="Disponible" value={available} tone={available < 0 ? "mp-negative" : "mp-positive"} note="Saldo menos reservas" />
     </div>
@@ -97,8 +97,12 @@ export function ReservationsPanel({ state, dispatch, filterAccountId }) {
             <small>{[views.get(item.accountId) ?? "Cuenta no disponible", shortDate(item.date)].filter(Boolean).join(" · ")}</small>
           </div>
           <span className="mp-amount">{money(cents(item.amount))}</span>
-          <button className="mp-secondary" type="button" aria-label={"Liberar reserva " + item.name}
-            onClick={() => dispatch({ type: "RELEASE_RESERVATION", payload: item.id })}>Liberar</button>
+          <div className="mp-actions">
+            <button className="mp-primary" type="button" aria-label={"Pagar desde reserva " + item.name}
+              onClick={() => onPayReserve(item)}>Pagar</button>
+            <button className="mp-secondary" type="button" aria-label={"Liberar reserva " + item.name}
+              onClick={() => dispatch({ type: "RELEASE_RESERVATION", payload: item.id })}>Liberar</button>
+          </div>
         </li>)}
       </ul>}
     </section>

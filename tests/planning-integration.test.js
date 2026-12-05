@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { accountSummary, normalizeState, reducer, todayISO } from '../src/finance.js';
+import { makeBackup, parseBackup } from '../src/backup.js';
+import { projectMonth } from '../src/schedule.js';
+
+const today = todayISO();
+const transaction = (id, amount, extra = {}) => ({ id, amount, type:'expense', date:today, category:'Comida', accountId:'personal', description:'', ...extra });
+const act = (state, type, payload) => reducer(state, {type,payload});
+const initial = () => normalizeState({ transactions:[transaction('credit', 1000, {type:'income', category:'Salario'})] });
+
+test('partial and full reserve payments create actual expenses without reducing available twice', () => {
+  let s = act(initial(),'ADD_RESERVATION',{ id:'rent',name:'Alquiler',amount:500,accountId:'personal',date:today });
+  const pay = {reservationId:'rent',transaction:transaction('p1',400)};
+  s = act(s,'PAY_RESERVATION',pay);
+  assert.equal(accountSummary(s,'personal').available,500);
+  assert.equal(accountSummary(s).expense,400);
+  assert.equal(s.reservations[0].amount,100);
+  assert.equal(act(s,'PAY_RESERVATION',pay),s);
+  assert.equal(act(s,'PAY_RESERVATION',{...pay,transaction:transaction('over',100.01)}),s);
+  s = act(s,'PAY_RESERVATION',{...pay,transaction:transaction('p2',100)});
+  assert.equal(s.reservations.length,0);
+  assert.equal(accountSummary(s).available,500);
+  assert.equal(s.reservePayments.length,2);
+  assert.deepEqual(parseBackup(makeBackup(s)),s);
+});
+test('shrinking, increasing and deleting reserve payments makes the planned portion reversible', () => {
+  let s = act(initial(),'ADD_RESERVATION',{ id:'r',name:'Cuota',amount:500,accountId:'personal',date:today });
+  s = act(s,'PAY_RESERVATION',{ reservationId:'r',transaction:transaction('p',350) });
+  s = act(s,'UPDATE_TX',transaction('p',250));
+  assert.equal(s.reservations[0].amount,250);
+  assert.equal(accountSummary(s).available,500);
+  s = act(s,'UPDATE_TX',transaction('p',275));
+  assert.equal(s.reservePayments[0].reservation.amount,250);
+  assert.equal(accountSummary(s).available,475);
+  s = act(s,'DELETE_TX','p');
+  assert.equal(s.reservations[0].amount,500);
+  assert.equal(accountSummary(s).available,500);
+  assert.equal(s.reservePayments.length,0);
+});
+test('transfers reflect both accounts and do not alter consolidated income, expense or balance', () => {
+  let s = act(initial(),'ADD_RESERVATION',{ id:'r',name:'Cuota',amount:800,accountId:'personal',date:today });
+  const entry={id:'t',fromAccountId:'personal',toAccountId:'negocio',amount:200,date:today,description:'Fondo'};
+  const before=accountSummary(s);
+  assert.equal(act(s,'ADD_TRANSFER',{...entry,amount:200.01}),s);
+  assert.equal(act(s,'ADD_TRANSFER',{...entry,toAccountId:'personal'}),s);
+  s=act(s,'ADD_TRANSFER',entry);
+  assert.deepEqual(accountSummary(s),before);
+  assert.equal(accountSummary(s,'personal').available,0);
+  assert.equal(accountSummary(s,'negocio').available,200);
+  assert.equal(s.transactions.length,1);
+  assert.equal(act(s,'ADD_TRANSFER',entry),s);
+  assert.equal(accountSummary(act(s,'DELETE_TRANSFER','t'),'personal').available,200);
+});
+test('settlement replaces the projection with one actual; deleting the actual reopens it', () => {
+  let s=act(initial(),'ADD_SCHEDULE',{...transaction('f',225),name:'Servicio'});
+  assert.equal(projectMonth(s,null,today).projected,775);
+  const settlement={id:'f',transactionId:'paid-f',date:today};
+  s=act(s,'SETTLE_SCHEDULE',settlement);
+  assert.equal(projectMonth(s,null,today).projected,775);
+  assert.equal(projectMonth(s,null,today).expense,0);
+  assert.equal(s.transactions.length,2);
+  assert.equal(act(s,'SETTLE_SCHEDULE',{...settlement,transactionId:'duplicate'}),s);
+  s=act(s,'DELETE_TX','paid-f');
+  assert.equal(s.scheduled[0].settledTransactionId,undefined);
+  assert.equal(projectMonth(s,null,today).expense,225);
+});
+test('budgets keep only one per scope and retain category through renames and backup', () => {
+  const entry={id:'b',month:today.slice(0,7),category:'Comida',limit:100,accountId:null};
+  let s=act(initial(),'UPSERT_BUDGET',entry);
+  assert.equal(act(s,'UPSERT_BUDGET',{...entry,id:'other',category:'COMIDA'}),s);
+  s=act(s,'UPSERT_BUDGET',{...entry,limit:200});
+  s=act(s,'RENAME_CAT',{kind:'expense',previous:'Comida',name:'Alimentos'});
+  assert.equal(s.budgets[0].category,'Alimentos');
+  assert.equal(s.budgets[0].limit,200);
+  assert.equal(act(s,'DEL_CAT',{kind:'expense',name:'Alimentos'}),s);
+  s=act(s,'RESTORE_BACKUP',parseBackup(makeBackup(s)));
+  assert.equal(s.budgets.length,1);
+  assert.equal(s.budgets[0].accountId,null);
+});
