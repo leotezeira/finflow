@@ -1,0 +1,32 @@
+.ff-transfers { display:grid; gap:16px; min-width:0; color:var(--text); }
+.ff-transfers header { display:grid; gap:6px; }
+.ff-transfers h2,.ff-transfers h3,.ff-transfers p { margin:0; }
+.ff-transfers header h2 { font-size:clamp(1.45rem,5vw,2.05rem); letter-spacing:-.025em; }
+.ff-transfers header p,.ff-transfer-history>p { color:var(--muted); font-size:.88rem; line-height:1.5; }
+.ff-transfers header .ff-transfer-kicker { color:var(--brand); text-transform:uppercase; font-size:.72rem; font-weight:750; letter-spacing:.07em; }
+.ff-transfer-form,.ff-transfer-grid,.ff-transfer-history { display:grid; gap:12px; }
+.ff-transfer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ff-transfer-grid label { display:grid; gap:5px; min-width:0; font-size:.81rem; font-weight:650; }
+.ff-transfer-grid .ff-input { width:100%; min-width:0; min-height:44px; font-size:16px; }
+.ff-transfer-wide { grid-column:1/-1; }
+.ff-transfer-actions { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:9px; }
+.ff-transfer-actions span { color:var(--muted); font-size:.83rem; }
+.ff-transfer-actions strong { color:var(--text); }
+.ff-transfer-error,.ff-transfer-notice { font-size:.84rem; font-weight:600; }
+.ff-transfer-error { color:var(--negative); }
+.ff-transfer-notice { color:var(--positive); }
+.ff-transfer-history h3 { font-size:1rem; }
+.ff-transfer-history ul { display:grid; list-style:none; padding:0; margin:0; }
+.ff-transfer-history li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto) auto; align-items:center; gap:9px 12px; border-top:1px solid var(--border); padding:10px 0; }
+.ff-transfer-detail { min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; }
+.ff-transfer-detail strong,.ff-transfer-amount { font-size:.88rem; }
+.ff-transfer-detail :is(time,span) { font-size:.76rem; color:var(--muted); }
+.ff-transfer-amount { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.ff-transfer-row-action:has(.ff-transfer-confirm) { grid-column:1/-1; }
+.ff-transfer-confirm { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px; border:1px solid var(--border); border-radius:10px; font-size:.82rem; color:var(--muted); }
+.ff-transfer-confirm div { display:flex; gap:6px; flex-wrap:wrap; }
+@media (max-width:440px) {
+ .ff-transfer-grid { grid-template-columns:minmax(0,1fr); }
+ .ff-transfer-history li { grid-template-columns: minmax(0,1fr) minmax(0,36%); }
+ .ff-transfer-row-action { grid-column:1/-1; }
+}

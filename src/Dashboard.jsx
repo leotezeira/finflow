@@ -70,7 +70,7 @@ const tooltip = {
 };
 const tick = { fill: "var(--muted)", fontSize: 11 };
 
-export default function Dashboard({ state, filterAccountId, onOpenReserves, onOpenIncome }) {
+export default function Dashboard({ state, filterAccountId, onOpenReserves, onOpenIncome, onOpenPlan }) {
   const [period, setPeriod] = useState("all");
   const [category, setCategory] = useState(null);
   const now = new Date();
@@ -122,6 +122,7 @@ export default function Dashboard({ state, filterAccountId, onOpenReserves, onOp
         <div className="ff-dash-actions">
           <button className="ff-dash-primary" type="button" onClick={onOpenReserves}>Reservar dinero</button>
           <button className="ff-dash-secondary" type="button" onClick={onOpenIncome}>Ver ingresos</button>
+          <button className="ff-dash-secondary" type="button" onClick={onOpenPlan}>Planificar este mes</button>
         </div>
       </section>
 
@@ -136,7 +137,7 @@ export default function Dashboard({ state, filterAccountId, onOpenReserves, onOp
         </div>
         <div className="ff-dash-stat">
           <span>Saldo total</span><strong>{formatMoney(balance)}</strong>
-          <small>Ingresos menos gastos acumulados</small>
+          <small>{scopeName ? "Movimientos y transferencias" : "Ingresos menos gastos acumulados"}</small>
         </div>
       </div>
 
