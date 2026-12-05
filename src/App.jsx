@@ -1,135 +1,16 @@
-import { useReducer, useState, useEffect, useMemo, useCallback } from "react";
-import {
-  PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis,
-  Tooltip, ResponsiveContainer, Legend,
-} from "recharts";
-
-/* ═══════════════════════════════════════════════
-   THEME & CONSTANTS
-═══════════════════════════════════════════════ */
+import { useReducer, useState, useEffect, useMemo, useId } from "react";
+import Dashboard from "./Dashboard.jsx";
+import CategorySettings from "./CategorySettings.jsx";
+import { IncomePanel, ReservationsPanel } from "./MoneyPanels.jsx";
+import { accountInUse, accountSummary, categoryField, categoryKey, cleanCategory, formatMoney as fmtCurrency, genId, loadState, parseAmount, reducer, saveState, todayISO } from "./finance.js";
+import "./App.css";
 
 const PALETTE = {
-  income: { solid: "#00c896", light: "rgba(0,200,150,0.12)", text: "#00c896" },
-  expense: { solid: "#ff4d6d", light: "rgba(255,77,109,0.12)", text: "#ff4d6d" },
-  accent: "#7c6af7",
+  income: { solid: "#007d70", light: "rgba(0,165,145,0.12)", text: "var(--positive)" },
+  expense: { solid: "#b52f54", light: "rgba(255,77,109,0.12)", text: "var(--negative)" },
+  accent: "#6955de",
   accentLight: "rgba(124,106,247,0.15)",
-  pie: ["#7c6af7","#00c896","#ff4d6d","#f7b731","#45aaf2","#fd9644","#a55eea","#26de81","#fc5c65","#4bcffa"],
 };
-
-const MONTHS_SHORT = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-
-const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
-const todayISO = () => new Date().toISOString().slice(0,10);
-
-const fmtCurrency = (n) =>
-  new Intl.NumberFormat("es-AR", {
-    style: "currency", currency: "ARS",
-    minimumFractionDigits: 0, maximumFractionDigits: 0,
-  }).format(n ?? 0);
-
-const fmtK = (n) => {
-  const abs = Math.abs(n);
-  if (abs >= 1_000_000) return `${(n/1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000)     return `${(n/1_000).toFixed(0)}k`;
-  return String(n);
-};
-
-/* ═══════════════════════════════════════════════
-   DEFAULT STATE
-═══════════════════════════════════════════════ */
-
-const DEFAULT_STATE = {
-  darkMode: true,
-  accounts: [
-    { id: "personal", name: "Personal",  color: "#7c6af7" },
-    { id: "negocio",  name: "Negocio",   color: "#00c896" },
-    { id: "trading",  name: "Trading",   color: "#f7b731" },
-  ],
-  expenseCategories: ["Comida","Transporte","Salud","Entretenimiento","Servicios","Educación","Otros"],
-  incomeCategories:  ["Ventas","Trading","Freelance","Salario","Inversiones","Otros"],
-  transactions: [],
-  templates: [],
-};
-
-/* ═══════════════════════════════════════════════
-   PERSISTENCE
-═══════════════════════════════════════════════ */
-
-const LS_KEY = "finflow_v2";
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return { ...DEFAULT_STATE, ...parsed };
-    }
-  } catch (_) {}
-  return { ...DEFAULT_STATE };
-}
-
-function saveState(state) {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (_) {}
-}
-
-/* ═══════════════════════════════════════════════
-   REDUCER
-═══════════════════════════════════════════════ */
-
-function reducer(state, action) {
-  let next = state;
-
-  switch (action.type) {
-    case "ADD_TX":
-      next = { ...state, transactions: [action.payload, ...state.transactions] };
-      break;
-    case "UPDATE_TX":
-      next = { ...state, transactions: state.transactions.map(t => t.id === action.payload.id ? action.payload : t) };
-      break;
-    case "DELETE_TX":
-      next = { ...state, transactions: state.transactions.filter(t => t.id !== action.payload) };
-      break;
-    case "ADD_TEMPLATE":
-      next = { ...state, templates: [action.payload, ...state.templates] };
-      break;
-    case "DELETE_TEMPLATE":
-      next = { ...state, templates: state.templates.filter(t => t.id !== action.payload) };
-      break;
-    case "ADD_CAT":
-      if (action.payload.kind === "expense")
-        next = { ...state, expenseCategories: [...state.expenseCategories, action.payload.name] };
-      else
-        next = { ...state, incomeCategories: [...state.incomeCategories, action.payload.name] };
-      break;
-    case "DEL_CAT":
-      if (action.payload.kind === "expense")
-        next = { ...state, expenseCategories: state.expenseCategories.filter(c => c !== action.payload.name) };
-      else
-        next = { ...state, incomeCategories: state.incomeCategories.filter(c => c !== action.payload.name) };
-      break;
-    case "ADD_ACCOUNT":
-      next = { ...state, accounts: [...state.accounts, action.payload] };
-      break;
-    case "DEL_ACCOUNT":
-      next = { ...state, accounts: state.accounts.filter(a => a.id !== action.payload) };
-      break;
-    case "TOGGLE_DARK":
-      next = { ...state, darkMode: !state.darkMode };
-      break;
-    case "RESET":
-      next = { ...DEFAULT_STATE, darkMode: state.darkMode };
-      break;
-    default:
-      return state;
-  }
-
-  saveState(next);
-  return next;
-}
-
-/* ═══════════════════════════════════════════════
-   ICONS
-═══════════════════════════════════════════════ */
 
 const ICON_PATHS = {
   plus:     "M12 5v14M5 12h14",
@@ -141,6 +22,7 @@ const ICON_PATHS = {
   list:     "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   tag:      "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01",
   repeat:   "M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
+  reserve: "M3 7h18v14H3zM2 3h20v4H2zM10 11h4",
   wallet:   "M21 12V7H5a2 2 0 0 1 0-4h14v4M3 5v14a2 2 0 0 0 2 2h16v-5M18 12a2 2 0 0 0 0 4h4v-4z",
   moon:     "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z",
   sun:      "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 5a7 7 0 1 0 0 14A7 7 0 0 0 12 5z",
@@ -154,7 +36,7 @@ function Ic({ n, size = 20, style = {} }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
       stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
-      style={style}>
+      aria-hidden="true" style={style}>
       <path d={ICON_PATHS[n]} />
     </svg>
   );
@@ -165,9 +47,12 @@ function Ic({ n, size = 20, style = {} }) {
 ═══════════════════════════════════════════════ */
 
 function Modal({ open, onClose, title, children }) {
+  const titleId = useId();
   useEffect(() => {
-    document.body.style.overflow = open ? "hidden" : "";
-    return () => { document.body.style.overflow = ""; };
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
   }, [open]);
 
   if (!open) return null;
@@ -178,7 +63,7 @@ function Modal({ open, onClose, title, children }) {
       display:"flex", alignItems:"flex-end", justifyContent:"center",
       background:"rgba(0,0,0,0.7)", backdropFilter:"blur(6px)",
     }} onClick={e => e.currentTarget === e.target && onClose()}>
-      <div style={{
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={e => { if (e.key === "Escape") onClose(); }} style={{
         position:"relative", width:"100%", maxWidth:480,
         background:"var(--card)", borderRadius:"24px 24px 0 0",
         border:"1px solid var(--border)", maxHeight:"92vh", overflowY:"auto",
@@ -195,8 +80,8 @@ function Modal({ open, onClose, title, children }) {
           background:"var(--card)", zIndex:10,
           borderBottom:"1px solid var(--border)",
         }}>
-          <span style={{ fontWeight:800, fontSize:17, color:"var(--text)" }}>{title}</span>
-          <button onClick={onClose} style={{
+          <span id={titleId} style={{ fontWeight:800, fontSize:17, color:"var(--text)" }}>{title}</span>
+          <button aria-label="Cerrar" onClick={onClose} style={{
             padding:6, borderRadius:10, border:"none", cursor:"pointer",
             background:"var(--surface)", color:"var(--muted)", display:"flex",
           }}>
@@ -213,16 +98,18 @@ function Modal({ open, onClose, title, children }) {
    TRANSACTION FORM  (the critical fixed part)
 ═══════════════════════════════════════════════ */
 
-function TransactionForm({ initialType = "expense", state, dispatch, onClose, editing = null }) {
+function TransactionForm({ initialType = "expense", state, dispatch, onClose, editing = null, preferredAccountId = null, lockType = false }) {
   const [type, setType]       = useState(editing?.type ?? initialType);
   const [amount, setAmount]   = useState(editing?.amount != null ? String(editing.amount) : "");
   const [cat, setCat]         = useState(editing?.category ?? "");
   const [desc, setDesc]       = useState(editing?.description ?? "");
   const [date, setDate]       = useState(editing?.date ?? todayISO());
-  const [accId, setAccId]     = useState(editing?.accountId ?? state.accounts[0]?.id ?? "");
+  const [accId, setAccId]     = useState(editing?.accountId ?? preferredAccountId ?? (type === "income" ? "personal" : state.accounts[0]?.id) ?? "");
   const [error, setError]     = useState("");
 
-  const cats = type === "expense" ? state.expenseCategories : state.incomeCategories;
+  const id = useId();
+  const cats = [...new Set(state[categoryField(type)])];
+  if (editing?.type === type && editing.category && !cats.includes(editing.category)) cats.push(editing.category);
   const C = PALETTE[type];
 
   // Reset category when type changes (to avoid stale category from other type)
@@ -234,8 +121,8 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const parsedAmount = parseFloat(amount);
-    if (!amount || isNaN(parsedAmount) || parsedAmount <= 0) {
+    const parsedAmount = parseAmount(amount);
+    if (parsedAmount === null) {
       setError("Ingresá un monto válido mayor a 0");
       return;
     }
@@ -252,7 +139,7 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
       id:          editing?.id ?? genId(),
       type,
       amount:      parsedAmount,
-      category:    cat.trim(),
+      category:    cleanCategory(cat),
       description: desc.trim(),
       date,
       accountId:   accId,
@@ -277,8 +164,7 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
   return (
     <form onSubmit={handleSubmit} style={{ display:"flex", flexDirection:"column", gap:18 }}>
 
-      {/* Type toggle */}
-      <div style={{ display:"flex", borderRadius:14, overflow:"hidden", border:"1.5px solid var(--border)", padding:4, gap:4, background:"var(--surface)" }}>
+      {!lockType && <div style={{ display:"flex", borderRadius:14, overflow:"hidden", border:"1.5px solid var(--border)", padding:4, gap:4, background:"var(--surface)" }}>
         {[
           { key:"expense", label:"Gasto",   bg:PALETTE.expense.solid, bgLight:PALETTE.expense.light },
           { key:"income",  label:"Ingreso", bg:PALETTE.income.solid,  bgLight:PALETTE.income.light  },
@@ -293,18 +179,18 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
             {label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Amount */}
       <div>
-        <label style={labelStyle}>Monto</label>
+        <label htmlFor={`${id}-amount`} style={labelStyle}>Monto</label>
         <div style={{ position:"relative" }}>
           <span style={{
             position:"absolute", left:14, top:"50%", transform:"translateY(-50%)",
             color:C.text, fontWeight:800, fontSize:18, pointerEvents:"none",
           }}>$</span>
           <input
-            type="number" step="any" min="0" value={amount}
+            id={`${id}-amount`} type="text" inputMode="decimal" value={amount}
             onChange={e => { setAmount(e.target.value); setError(""); }}
             placeholder="0"
             style={{ ...inputStyle, paddingLeft:30, fontSize:22, fontWeight:800, color:C.text }}
@@ -314,12 +200,12 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
 
       {/* Category chips */}
       <div>
-        <label style={labelStyle}>Categoría</label>
+        <label htmlFor={`${id}-category`} style={labelStyle}>Categoría</label>
         <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginBottom:10 }}>
           {cats.map(c => {
-            const selected = cat === c;
+            const selected = categoryKey(cat) === categoryKey(c);
             return (
-              <button key={c} type="button" onClick={() => { setCat(c); setError(""); }} style={{
+              <button key={c} type="button" aria-pressed={selected} onClick={() => { setCat(c); setError(""); }} style={{
                 padding:"6px 14px", borderRadius:20, border:`1.5px solid ${selected ? C.solid : "var(--border)"}`,
                 background: selected ? C.light : "var(--surface)",
                 color: selected ? C.text : "var(--muted)",
@@ -332,38 +218,40 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
           })}
         </div>
         <input
-          value={!cats.includes(cat) ? cat : ""}
+          id={`${id}-category`}
+          value={cat}
           onChange={e => { setCat(e.target.value); setError(""); }}
-          placeholder="O escribí una personalizada…"
+          placeholder="Elegí una o escribí una nueva…" maxLength={60}
           style={{ ...inputStyle, fontSize:13 }}
         />
       </div>
 
       {/* Description */}
       <div>
-        <label style={labelStyle}>Descripción <span style={{ textTransform:"none", fontWeight:400 }}>(opcional)</span></label>
-        <input value={desc} onChange={e => setDesc(e.target.value)}
+        <label htmlFor={`${id}-desc`} style={labelStyle}>Descripción <span style={{ textTransform:"none", fontWeight:400 }}>(opcional)</span></label>
+        <input id={`${id}-desc`} value={desc} onChange={e => setDesc(e.target.value)}
           placeholder="Ej: Almuerzo con cliente…" style={inputStyle}/>
       </div>
 
       {/* Date */}
       <div>
-        <label style={labelStyle}>Fecha</label>
-        <input type="date" value={date} onChange={e => setDate(e.target.value)}
+        <label htmlFor={`${id}-date`} style={labelStyle}>Fecha</label>
+        <input id={`${id}-date`} type="date" value={date} onChange={e => setDate(e.target.value)}
           style={inputStyle} required/>
       </div>
 
       {/* Account */}
       <div>
-        <label style={labelStyle}>Cuenta</label>
-        <select value={accId} onChange={e => setAccId(e.target.value)} style={inputStyle}>
+        <label htmlFor={`${id}-account`} style={labelStyle}>Cuenta</label>
+        <select id={`${id}-account`} value={accId} onChange={e => setAccId(e.target.value)} style={inputStyle}>
+          {!state.accounts.some(a => a.id === accId) && <option value={accId}>Cuenta anterior</option>}
           {state.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
       </div>
 
       {/* Error */}
       {error && (
-        <div style={{
+        <div role="alert" style={{
           padding:"10px 14px", borderRadius:10,
           background:"rgba(255,77,109,0.12)", color:"#ff4d6d",
           fontSize:13, fontWeight:600,
@@ -391,172 +279,37 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
 }
 
 /* ═══════════════════════════════════════════════
-   DASHBOARD
-═══════════════════════════════════════════════ */
-
-function Dashboard({ state, filterAccountId }) {
-  const txs = useMemo(() =>
-    filterAccountId
-      ? state.transactions.filter(t => t.accountId === filterAccountId)
-      : state.transactions,
-    [state.transactions, filterAccountId]
-  );
-
-  const totalIncome  = useMemo(() => txs.filter(t => t.type==="income" ).reduce((s,t)=>s+t.amount,0), [txs]);
-  const totalExpense = useMemo(() => txs.filter(t => t.type==="expense").reduce((s,t)=>s+t.amount,0), [txs]);
-  const balance      = totalIncome - totalExpense;
-
-  const expByCat = useMemo(() => {
-    const m = {};
-    txs.filter(t=>t.type==="expense").forEach(t=>{ m[t.category]=(m[t.category]||0)+t.amount; });
-    return Object.entries(m).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
-  }, [txs]);
-
-  const incByCat = useMemo(() => {
-    const m = {};
-    txs.filter(t=>t.type==="income").forEach(t=>{ m[t.category]=(m[t.category]||0)+t.amount; });
-    return Object.entries(m).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
-  }, [txs]);
-
-  const monthlyData = useMemo(() => {
-    const m = {};
-    txs.forEach(t => {
-      const key = t.date?.slice(0,7);
-      if (!key) return;
-      if (!m[key]) m[key]={ key, income:0, expense:0 };
-      m[key][t.type==="income"?"income":"expense"] += t.amount;
-    });
-    return Object.values(m).sort((a,b)=>a.key.localeCompare(b.key)).slice(-8).map(d => ({
-      ...d,
-      label: MONTHS_SHORT[parseInt(d.key.slice(5))-1]+" '"+d.key.slice(2,4),
-    }));
-  }, [txs]);
-
-  const tooltipStyle = {
-    backgroundColor:"var(--card)", border:"1px solid var(--border)",
-    borderRadius:10, color:"var(--text)", fontSize:12,
-    boxShadow:"0 4px 20px rgba(0,0,0,0.3)",
-  };
-
-  const statCard = (label, value, color) => (
-    <div style={{
-      background:"var(--card)", border:"1px solid var(--border)",
-      borderRadius:16, padding:"16px 18px",
-      borderTop:`3px solid ${color}`,
-    }}>
-      <div style={{ fontSize:11, fontWeight:700, letterSpacing:"0.06em", textTransform:"uppercase", color:"var(--muted)", marginBottom:6 }}>{label}</div>
-      <div style={{ fontSize:22, fontWeight:900, color }}>{fmtCurrency(value)}</div>
-    </div>
-  );
-
-  return (
-    <div style={{ display:"flex", flexDirection:"column", gap:20 }}>
-      {/* Stats */}
-      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12 }}>
-        {statCard("Balance",  balance,       balance>=0 ? PALETTE.income.solid : PALETTE.expense.solid)}
-        {statCard("Ingresos", totalIncome,   PALETTE.income.solid)}
-        {statCard("Egresos",  totalExpense,  PALETTE.expense.solid)}
-      </div>
-
-      {txs.length === 0 ? (
-        <div style={{
-          background:"var(--card)", border:"1px solid var(--border)", borderRadius:16,
-          padding:"60px 20px", textAlign:"center", color:"var(--muted)",
-        }}>
-          <div style={{ fontSize:48, marginBottom:12, opacity:0.3 }}>📊</div>
-          <div style={{ fontWeight:700 }}>Sin movimientos aún</div>
-          <div style={{ fontSize:13, marginTop:6 }}>Usá el botón + para agregar tu primer registro</div>
-        </div>
-      ) : (
-        <>
-          {/* Monthly chart */}
-          {monthlyData.length > 0 && (
-            <div style={{ background:"var(--card)", border:"1px solid var(--border)", borderRadius:16, padding:20 }}>
-              <div style={{ fontWeight:800, fontSize:14, marginBottom:16, color:"var(--text)" }}>Evolución mensual</div>
-              <ResponsiveContainer width="100%" height={180}>
-                <BarChart data={monthlyData} margin={{ left:-15, right:8 }} barGap={4}>
-                  <XAxis dataKey="label" tick={{ fontSize:10, fill:"var(--muted)", fontFamily:"inherit" }} axisLine={false} tickLine={false}/>
-                  <YAxis tick={{ fontSize:10, fill:"var(--muted)", fontFamily:"inherit" }} tickFormatter={fmtK} axisLine={false} tickLine={false}/>
-                  <Tooltip
-                    formatter={v => fmtCurrency(v)}
-                    contentStyle={tooltipStyle}
-                    labelStyle={{ color:"var(--muted)", fontSize:11, marginBottom:4 }}
-                  />
-                  <Bar dataKey="income"  name="Ingresos" fill={PALETTE.income.solid}  radius={[6,6,0,0]} maxBarSize={32}/>
-                  <Bar dataKey="expense" name="Egresos"  fill={PALETTE.expense.solid} radius={[6,6,0,0]} maxBarSize={32}/>
-                  <Legend wrapperStyle={{ fontSize:11, fontFamily:"inherit" }}/>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
-          {/* Pie charts */}
-          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-            {[
-              { data: expByCat, label:"Gastos por categoría",   color: PALETTE.expense.solid },
-              { data: incByCat, label:"Ingresos por categoría", color: PALETTE.income.solid  },
-            ].map(({ data, label, color }) => data.length > 0 && (
-              <div key={label} style={{ background:"var(--card)", border:"1px solid var(--border)", borderRadius:16, padding:"16px 12px" }}>
-                <div style={{ fontWeight:800, fontSize:12, marginBottom:12, color:"var(--text)" }}>{label}</div>
-                <ResponsiveContainer width="100%" height={150}>
-                  <PieChart>
-                    <Pie data={data} cx="50%" cy="50%" innerRadius={35} outerRadius={55} paddingAngle={4} dataKey="value" stroke="none">
-                      {data.map((_,i) => <Cell key={i} fill={PALETTE.pie[i % PALETTE.pie.length]}/>)}
-                    </Pie>
-                    <Tooltip formatter={v => fmtCurrency(v)} contentStyle={tooltipStyle}/>
-                  </PieChart>
-                </ResponsiveContainer>
-                {/* Legend */}
-                <div style={{ display:"flex", flexDirection:"column", gap:4, marginTop:8 }}>
-                  {data.slice(0,4).map((d,i) => (
-                    <div key={d.name} style={{ display:"flex", alignItems:"center", gap:6, fontSize:11 }}>
-                      <div style={{ width:8, height:8, borderRadius:2, flexShrink:0, background:PALETTE.pie[i % PALETTE.pie.length] }}/>
-                      <span style={{ color:"var(--muted)", flex:1, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{d.name}</span>
-                      <span style={{ fontWeight:700, color:"var(--text)" }}>{fmtK(d.value)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════
    HISTORY
 ═══════════════════════════════════════════════ */
 
-function History({ state, dispatch }) {
+function History({ state, dispatch, filterAccountId }) {
   const [search,      setSearch]      = useState("");
   const [fType,       setFType]       = useState("all");
   const [fCat,        setFCat]        = useState("all");
-  const [fAcc,        setFAcc]        = useState("all");
+  const [fAcc,        setFAcc]        = useState(filterAccountId ?? "all");
   const [fromDate,    setFromDate]    = useState("");
   const [toDate,      setToDate]      = useState("");
   const [editingTx,   setEditingTx]   = useState(null);
   const [showFilters, setShowFilters] = useState(false);
 
   const allCats = useMemo(() => [...new Set([
-    ...state.expenseCategories,
-    ...state.incomeCategories,
-    ...state.transactions.map(t => t.category),
-  ])].sort(), [state]);
+    ...(fType === "income" ? [] : state.expenseCategories),
+    ...(fType === "expense" ? [] : state.incomeCategories),
+    ...state.transactions.filter(t => fType === "all" || t.type === fType).map(t => t.category),
+  ].filter(Boolean))].sort((a,b) => a.localeCompare(b,"es")), [state, fType]);
 
   const txs = useMemo(() => {
-    let list = [...state.transactions].sort((a,b) => b.date?.localeCompare(a.date));
+    let list = [...state.transactions].sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""));
     if (fType !== "all")  list = list.filter(t => t.type === fType);
-    if (fCat  !== "all")  list = list.filter(t => t.category === fCat);
+    if (fCat  !== "all")  list = list.filter(t => categoryKey(t.category) === categoryKey(fCat));
     if (fAcc  !== "all")  list = list.filter(t => t.accountId === fAcc);
     if (fromDate) list = list.filter(t => t.date >= fromDate);
     if (toDate)   list = list.filter(t => t.date <= toDate);
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = categoryKey(search);
       list = list.filter(t =>
-        t.description?.toLowerCase().includes(q) ||
-        t.category?.toLowerCase().includes(q)
+        categoryKey(t.description).includes(q) ||
+        categoryKey(t.category).includes(q)
       );
     }
     return list;
@@ -568,7 +321,11 @@ function History({ state, dispatch }) {
       const acc = state.accounts.find(a => a.id === t.accountId)?.name || "";
       rows.push([t.date, t.type==="expense"?"Gasto":"Ingreso", t.category, t.description||"", t.amount, acc]);
     });
-    const csv = rows.map(r => r.map(c => `"${c}"`).join(",")).join("\n");
+    const csv = rows.map(row => row.map(value => {
+      const cell = String(value ?? "");
+      const escaped = typeof value === "string" && /^[=+@\-\t\r\n]/.test(cell) ? "'" + cell : cell;
+      return `"${escaped.replaceAll('"', '""')}"`;
+    }).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = "data:text/csv;charset=utf-8,\uFEFF" + encodeURIComponent(csv);
     a.download = `finflow_${todayISO()}.csv`;
@@ -586,7 +343,7 @@ function History({ state, dispatch }) {
       <div style={{ display:"flex", gap:8 }}>
         <input value={search} onChange={e => setSearch(e.target.value)}
           placeholder="Buscar movimientos…"
-          style={{ ...selStyle, flex:1, width:"auto" }}/>
+          style={{ ...selStyle, flex:1, width:"auto", minWidth:0 }}/>
         <button onClick={() => setShowFilters(f=>!f)} style={{
           ...selStyle, cursor:"pointer", display:"flex", alignItems:"center", gap:6, whiteSpace:"nowrap",
           background: showFilters ? PALETTE.accentLight : "var(--surface)",
@@ -595,7 +352,7 @@ function History({ state, dispatch }) {
         }}>
           <Ic n="tag" size={14}/> Filtros
         </button>
-        <button onClick={exportCSV} style={{
+        <button aria-label="Exportar CSV" onClick={exportCSV} style={{
           ...selStyle, cursor:"pointer", display:"flex", alignItems:"center", gap:6,
           color:"var(--muted)",
         }}>
@@ -610,16 +367,16 @@ function History({ state, dispatch }) {
           padding:16, display:"grid", gridTemplateColumns:"1fr 1fr", gap:10,
         }}>
           {[
-            [fType, setFType, [["all","Todos"],["expense","Gastos"],["income","Ingresos"]]],
+            [fType, value => { setFType(value); setFCat("all"); }, [["all","Todos"],["expense","Gastos"],["income","Ingresos"]]],
             [fCat,  setFCat,  [["all","Categorías"], ...allCats.map(c=>[c,c])]],
             [fAcc,  setFAcc,  [["all","Cuentas"], ...state.accounts.map(a=>[a.id,a.name])]],
           ].map(([val, setter, opts], i) => (
-            <select key={i} value={val} onChange={e=>setter(e.target.value)} style={selStyle}>
+            <select key={i} value={val} onChange={e=>setter(e.target.value)} aria-label={["Tipo de movimiento","Filtrar por categoría","Filtrar por cuenta"][i]} style={{ ...selStyle, minWidth:0 }}>
               {opts.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           ))}
-          <input type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} style={selStyle} placeholder="Desde"/>
-          <input type="date" value={toDate}   onChange={e=>setToDate(e.target.value)}   style={selStyle} placeholder="Hasta"/>
+          <input aria-label="Desde" type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} style={selStyle} placeholder="Desde"/>
+          <input aria-label="Hasta" type="date" value={toDate}   onChange={e=>setToDate(e.target.value)}   style={selStyle} placeholder="Hasta"/>
         </div>
       )}
 
@@ -676,13 +433,13 @@ function History({ state, dispatch }) {
                 </div>
                 {/* Actions */}
                 <div style={{ display:"flex", flexDirection:"column", gap:4, flexShrink:0 }}>
-                  <button onClick={() => setEditingTx(tx)} style={{
+                  <button aria-label="Editar movimiento" onClick={() => setEditingTx(tx)} style={{
                     padding:"5px 6px", borderRadius:8, border:"none", cursor:"pointer",
                     background:"transparent", color:"var(--muted)", display:"flex",
                   }}>
                     <Ic n="edit" size={14}/>
                   </button>
-                  <button onClick={() => dispatch({ type:"DELETE_TX", payload:tx.id })} style={{
+                  <button aria-label="Borrar movimiento" onClick={() => window.confirm("¿Borrar este movimiento?") && dispatch({ type:"DELETE_TX", payload:tx.id })} style={{
                     padding:"5px 6px", borderRadius:8, border:"none", cursor:"pointer",
                     background:"transparent", color:"var(--muted)", display:"flex",
                   }}>
@@ -727,7 +484,7 @@ function Templates({ state, dispatch }) {
 
   const submitTemplate = (e) => {
     e.preventDefault();
-    const parsed = parseFloat(tAmount);
+    const parsed = parseAmount(tAmount);
     if (!tName.trim())          return setTError("Escribí un nombre");
     if (!parsed || parsed <= 0) return setTError("Ingresá un monto válido");
     if (!tCat.trim())           return setTError("Escribí una categoría");
@@ -820,10 +577,10 @@ function Templates({ state, dispatch }) {
               }}>{l}</button>
             ))}
           </div>
-          {[["Nombre","text",tName,setTName,"Ej: Netflix"],["Monto","number",tAmount,setTAmount,"0"],["Categoría","text",tCat,setTCat,"Ej: Servicios"]].map(([lbl,tp,val,setter,ph])=>(
+          {[["Nombre","text",tName,setTName,"Ej: Netflix"],["Monto","text",tAmount,setTAmount,"0"],["Categoría","text",tCat,setTCat,"Ej: Servicios"]].map(([lbl,tp,val,setter,ph])=>(
             <div key={lbl}>
               <div style={{ fontSize:11,fontWeight:700,letterSpacing:"0.08em",textTransform:"uppercase",color:"var(--muted)",marginBottom:8 }}>{lbl}</div>
-              <input type={tp} value={val} onChange={e=>{setter(e.target.value);setTError("");}} placeholder={ph} style={inputStyle}/>
+              <input type={tp} inputMode={lbl === "Monto" ? "decimal" : undefined} aria-label={lbl} value={val} onChange={e=>{setter(e.target.value);setTError("");}} placeholder={ph} style={inputStyle}/>
             </div>
           ))}
           {/* Frequency */}
@@ -857,22 +614,13 @@ function Templates({ state, dispatch }) {
 ═══════════════════════════════════════════════ */
 
 function Settings({ state, dispatch }) {
-  const [newExpCat,  setNewExpCat]  = useState("");
-  const [newIncCat,  setNewIncCat]  = useState("");
   const [newAccName, setNewAccName] = useState("");
   const [newAccClr,  setNewAccClr]  = useState("#7c6af7");
 
   const inputStyle = {
-    flex:1, padding:"9px 12px", background:"var(--surface)",
+    flex:1, minWidth:0, padding:"9px 12px", background:"var(--surface)",
     border:"1.5px solid var(--border)", borderRadius:10,
     color:"var(--text)", fontSize:13, fontFamily:"inherit", outline:"none",
-  };
-
-  const addCat = (kind) => {
-    const val = kind==="expense" ? newExpCat : newIncCat;
-    if (!val.trim()) return;
-    dispatch({ type:"ADD_CAT", payload:{ kind, name:val.trim() }});
-    kind==="expense" ? setNewExpCat("") : setNewIncCat("");
   };
 
   const addAcc = () => {
@@ -881,60 +629,23 @@ function Settings({ state, dispatch }) {
     setNewAccName(""); setNewAccClr("#7c6af7");
   };
 
-  const CatBlock = ({ kind, label, cats, newVal, setNew }) => (
-    <div style={{ background:"var(--card)", border:"1px solid var(--border)", borderRadius:16, padding:18 }}>
-      <div style={{ fontWeight:800, fontSize:14, color:"var(--text)", marginBottom:14 }}>
-        <span style={{
-          display:"inline-block", width:8, height:8, borderRadius:2, marginRight:8,
-          background: kind==="expense" ? PALETTE.expense.solid : PALETTE.income.solid,
-        }}/>
-        {label}
-      </div>
-      <div style={{ display:"flex", gap:8, marginBottom:12 }}>
-        <input value={newVal} onChange={e=>setNew(e.target.value)}
-          onKeyDown={e => e.key==="Enter" && (e.preventDefault(), addCat(kind))}
-          placeholder="Nueva categoría…" style={inputStyle}/>
-        <button onClick={()=>addCat(kind)} style={{
-          padding:"9px 14px", borderRadius:10, border:"none",
-          background:PALETTE.accent, color:"#fff", cursor:"pointer",
-          display:"flex", alignItems:"center",
-        }}><Ic n="plus" size={16}/></button>
-      </div>
-      <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
-        {cats.map(c => (
-          <div key={c} style={{
-            display:"flex", alignItems:"center", gap:6,
-            padding:"5px 10px 5px 14px", borderRadius:20,
-            background:"var(--surface)", border:"1px solid var(--border)",
-          }}>
-            <span style={{ fontSize:13, color:"var(--text)" }}>{c}</span>
-            <button onClick={() => dispatch({ type:"DEL_CAT", payload:{ kind, name:c }})} style={{
-              padding:2, border:"none", background:"none", cursor:"pointer", color:"var(--muted)",
-              display:"flex", lineHeight:1,
-            }}><Ic n="x" size={12}/></button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
   return (
-    <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
-      <CatBlock kind="expense" label="Categorías de Gastos"   cats={state.expenseCategories} newVal={newExpCat} setNew={setNewExpCat}/>
-      <CatBlock kind="income"  label="Categorías de Ingresos" cats={state.incomeCategories}  newVal={newIncCat} setNew={setNewIncCat}/>
+    <div className="ff-stack">
+      <CategorySettings kind="expense" state={state} dispatch={dispatch}/>
+      <CategorySettings kind="income" state={state} dispatch={dispatch}/>
 
       {/* Accounts */}
       <div style={{ background:"var(--card)", border:"1px solid var(--border)", borderRadius:16, padding:18 }}>
         <div style={{ fontWeight:800, fontSize:14, color:"var(--text)", marginBottom:14 }}>Cuentas</div>
         <div style={{ display:"flex", gap:8, marginBottom:14 }}>
-          <input value={newAccName} onChange={e=>setNewAccName(e.target.value)}
+          <input aria-label="Nombre de cuenta" value={newAccName} onChange={e=>setNewAccName(e.target.value)}
             onKeyDown={e => e.key==="Enter" && (e.preventDefault(), addAcc())}
             placeholder="Nombre de cuenta…" style={inputStyle}/>
           <input type="color" value={newAccClr} onChange={e=>setNewAccClr(e.target.value)} style={{
             width:40, height:38, borderRadius:10, border:"1.5px solid var(--border)",
             cursor:"pointer", background:"var(--surface)", padding:4,
           }}/>
-          <button onClick={addAcc} style={{
+          <button aria-label="Agregar cuenta" onClick={addAcc} style={{
             padding:"9px 14px", borderRadius:10, border:"none",
             background:PALETTE.accent, color:"#fff", cursor:"pointer", display:"flex", alignItems:"center",
           }}><Ic n="plus" size={16}/></button>
@@ -947,8 +658,8 @@ function Settings({ state, dispatch }) {
             }}>
               <div style={{ width:12, height:12, borderRadius:4, background:a.color, flexShrink:0 }}/>
               <span style={{ flex:1, fontSize:14, fontWeight:600, color:"var(--text)" }}>{a.name}</span>
-              {state.accounts.length > 1 && (
-                <button onClick={() => dispatch({ type:"DEL_ACCOUNT", payload:a.id })} style={{
+              {!accountInUse(state, a.id) && state.accounts.length > 1 && (
+                <button aria-label={`Quitar cuenta ${a.name}`} onClick={() => dispatch({ type:"DEL_ACCOUNT", payload:a.id })} style={{
                   padding:5, border:"none", background:"none", cursor:"pointer", color:"var(--muted)", display:"flex",
                 }}><Ic n="trash" size={14}/></button>
               )}
@@ -1007,7 +718,7 @@ function FAB({ onExpense, onIncome }) {
           </button>
         </>
       )}
-      <button onClick={() => setOpen(o => !o)} style={{
+      <button type="button" aria-label={open ? "Cerrar acciones" : "Agregar movimiento"} aria-expanded={open} onClick={() => setOpen(o => !o)} style={{
         width:58, height:58, borderRadius:"50%", border:"none",
         background:PALETTE.accent, color:"#fff",
         display:"flex", alignItems:"center", justifyContent:"center",
@@ -1033,10 +744,12 @@ function FAB({ onExpense, onIncome }) {
 ═══════════════════════════════════════════════ */
 
 const TABS = [
-  { id:"dashboard", label:"Inicio",       icon:"chart"    },
-  { id:"history",   label:"Historial",    icon:"list"     },
-  { id:"templates", label:"Plantillas",   icon:"repeat"   },
-  { id:"settings",  label:"Config",       icon:"settings" },
+  { id:"dashboard", label:"Inicio", icon:"chart" },
+  { id:"history", label:"Historial", icon:"list" },
+  { id:"income", label:"Ingresos", icon:"wallet" },
+  { id:"reserves", label:"Reservas", icon:"reserve" },
+  { id:"templates", label:"Plantillas", icon:"repeat" },
+  { id:"settings", label:"Config", icon:"settings" },
 ];
 
 /* ═══════════════════════════════════════════════
@@ -1044,169 +757,62 @@ const TABS = [
 ═══════════════════════════════════════════════ */
 
 export default function App() {
-  const [state, dispatch] = useReducer(reducer, null, loadState);
-  const [tab,        setTab]        = useState("dashboard");
-  const [txModal,    setTxModal]    = useState(null); // "expense" | "income" | null
+  const [state, dispatch] = useReducer(reducer, undefined, () => loadState());
+  const [tab, setTab] = useState("dashboard");
+  const [txModal, setTxModal] = useState(null);
   const [filterAccId, setFilterAccId] = useState("all");
+  const selectedAccount = state.accounts.some(a => a.id === filterAccId) ? filterAccId : null;
+  const { available } = accountSummary(state, selectedAccount);
+  const selectTab = destination => { setTab(destination); window.scrollTo(0, 0); };
 
-  // Apply dark mode to :root
-  useEffect(() => {
-    const root = document.documentElement;
-    if (state.darkMode) {
-      root.style.setProperty("--bg",      "#09090f");
-      root.style.setProperty("--card",    "#111119");
-      root.style.setProperty("--surface", "#18181f");
-      root.style.setProperty("--border",  "#252530");
-      root.style.setProperty("--text",    "#f0f0f8");
-      root.style.setProperty("--muted",   "#5a5a7a");
-    } else {
-      root.style.setProperty("--bg",      "#f5f5fa");
-      root.style.setProperty("--card",    "#ffffff");
-      root.style.setProperty("--surface", "#f0f0f7");
-      root.style.setProperty("--border",  "#e0e0ee");
-      root.style.setProperty("--text",    "#0d0d18");
-      root.style.setProperty("--muted",   "#888899");
-    }
-  }, [state.darkMode]);
-
-  const accentFilter = filterAccId === "all" ? null : filterAccId;
-
-  // Quick balance for header
-  const balance = useMemo(() => {
-    const txs = accentFilter
-      ? state.transactions.filter(t => t.accountId === accentFilter)
-      : state.transactions;
-    const inc = txs.filter(t=>t.type==="income" ).reduce((s,t)=>s+t.amount,0);
-    const exp = txs.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);
-    return inc - exp;
-  }, [state.transactions, accentFilter]);
+  useEffect(() => { saveState(state); }, [state]);
+  useEffect(() => { document.documentElement.dataset.theme = state.darkMode ? "dark" : "light"; }, [state.darkMode]);
 
   return (
     <>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800;900&display=swap');
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        :root { font-family: 'Sora', sans-serif; }
-        body { background: var(--bg); color: var(--text); min-height: 100dvh; -webkit-font-smoothing: antialiased; }
-        input, select, button { font-family: 'Sora', sans-serif; }
-        input[type=date]::-webkit-calendar-picker-indicator { filter: invert(0.5); cursor: pointer; }
-        ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
-        select option { background: var(--card); color: var(--text); }
-      `}</style>
-
-      {/* ── HEADER ── */}
-      <header style={{
-        position:"sticky", top:0, zIndex:50,
-        background:"var(--card)", borderBottom:"1px solid var(--border)",
-        backdropFilter:"blur(12px)",
-      }}>
-        <div style={{
-          maxWidth:640, margin:"0 auto", padding:"12px 16px",
-          display:"flex", alignItems:"center", justifyContent:"space-between", gap:12,
-        }}>
-          {/* Logo */}
-          <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-            <div style={{
-              width:34, height:34, borderRadius:10,
-              background:PALETTE.accent, display:"flex", alignItems:"center", justifyContent:"center",
-              boxShadow:`0 4px 12px ${PALETTE.accent}50`,
-            }}>
-              <Ic n="wallet" size={18} style={{ color:"#fff" }}/>
-            </div>
-            <div>
-              <div style={{ fontWeight:900, fontSize:16, color:"var(--text)", lineHeight:1 }}>FinFlow</div>
-              <div style={{
-                fontSize:11, fontWeight:700,
-                color: balance >= 0 ? PALETTE.income.text : PALETTE.expense.text,
-              }}>
-                {fmtCurrency(balance)}
-              </div>
-            </div>
-          </div>
-
-          {/* Controls */}
-          <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-            <select value={filterAccId} onChange={e => setFilterAccId(e.target.value)} style={{
-              padding:"6px 10px", background:"var(--surface)",
-              border:"1.5px solid var(--border)", borderRadius:10,
-              color:"var(--text)", fontSize:12, fontFamily:"inherit", outline:"none",
-            }}>
-              <option value="all">Todas</option>
-              {state.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-            <button onClick={() => dispatch({ type:"TOGGLE_DARK" })} style={{
-              padding:"7px 8px", borderRadius:10, border:"none",
-              background:"var(--surface)", color:"var(--muted)", cursor:"pointer",
-              display:"flex", alignItems:"center",
-            }}>
-              <Ic n={state.darkMode ? "sun" : "moon"} size={16}/>
+      <header className="ff-header">
+        <div className="ff-header-inner">
+          <button type="button" className="ff-brand" onClick={() => selectTab("dashboard")} aria-label="Finflow, inicio">
+            <span className="ff-mark"><Ic n="wallet" size={21}/></span>
+            <span><strong>FinFlow</strong><small>Disponible: {fmtCurrency(available)}</small></span>
+          </button>
+          <div className="ff-header-controls">
+            <label>
+              <span className="ff-sr-only">Filtrar vista por cuenta</span>
+              <select value={selectedAccount ?? "all"} onChange={e => setFilterAccId(e.target.value)}>
+                <option value="all">Todas las cuentas</option>
+                {state.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>
+            <button className="ff-theme" type="button" aria-label={state.darkMode ? "Activar tema claro" : "Activar tema oscuro"} onClick={() => dispatch({ type:"TOGGLE_DARK" })}>
+              <Ic n={state.darkMode ? "sun" : "moon"} size={19}/>
             </button>
           </div>
         </div>
       </header>
 
-      {/* ── CONTENT ── */}
-      <main style={{ maxWidth:640, margin:"0 auto", padding:"20px 16px 100px" }}>
-        {tab === "dashboard" && <Dashboard state={state} filterAccountId={accentFilter}/>}
-        {tab === "history"   && <History   state={state} dispatch={dispatch}/>}
+      <main className="ff-main">
+        {tab === "dashboard" && <Dashboard state={state} filterAccountId={selectedAccount} onOpenReserves={() => selectTab("reserves")} onOpenIncome={() => selectTab("income")}/>}
+        {tab === "history" && <History key={selectedAccount ?? "all"} state={state} dispatch={dispatch} filterAccountId={selectedAccount}/>}
+        {tab === "income" && <IncomePanel state={state} dispatch={dispatch} onAddIncome={accountId => setTxModal({ type:"income", accountId, lockType:true })} onEditIncome={editing => setTxModal({ type:"income", editing, lockType:true })}/>}
+        {tab === "reserves" && <ReservationsPanel state={state} dispatch={dispatch} filterAccountId={selectedAccount}/>}
         {tab === "templates" && <Templates state={state} dispatch={dispatch}/>}
-        {tab === "settings"  && <Settings  state={state} dispatch={dispatch}/>}
+        {tab === "settings" && <Settings state={state} dispatch={dispatch}/>}
       </main>
 
-      {/* ── FAB ── */}
-      <FAB
-        onExpense={() => setTxModal("expense")}
-        onIncome={()  => setTxModal("income")}
-      />
+      <FAB onExpense={() => setTxModal({ type:"expense", accountId:selectedAccount })} onIncome={() => setTxModal({ type:"income", accountId:selectedAccount })}/>
 
-      {/* ── BOTTOM NAV ── */}
-      <nav style={{
-        position:"fixed", bottom:0, left:0, right:0, zIndex:50,
-        background:"var(--card)", borderTop:"1px solid var(--border)",
-      }}>
-        <div style={{ maxWidth:640, margin:"0 auto", display:"flex" }}>
-          {TABS.map(t => {
-            const active = tab === t.id;
-            return (
-              <button key={t.id} onClick={() => setTab(t.id)} style={{
-                flex:1, display:"flex", flexDirection:"column", alignItems:"center",
-                padding:"10px 0 8px", gap:3, border:"none", cursor:"pointer",
-                background:"transparent", fontFamily:"inherit",
-                color: active ? PALETTE.accent : "var(--muted)",
-                transition:"color 0.15s",
-              }}>
-                <Ic n={t.icon} size={20}/>
-                <span style={{ fontSize:9, fontWeight:700, letterSpacing:"0.04em", textTransform:"uppercase" }}>
-                  {t.label}
-                </span>
-                {active && (
-                  <div style={{ width:20, height:3, borderRadius:2, background:PALETTE.accent, marginTop:1 }}/>
-                )}
-              </button>
-            );
-          })}
+      <nav className="ff-nav" aria-label="Navegación principal">
+        <div className="ff-nav-inner">
+          {TABS.map(t => <button key={t.id} type="button" onClick={() => selectTab(t.id)} aria-current={tab === t.id ? "page" : undefined}>
+            <Ic n={t.icon} size={19}/><span>{t.label}</span>
+          </button>)}
         </div>
       </nav>
 
-      {/* ── MODALS ── */}
-      <Modal open={txModal === "expense"} onClose={() => setTxModal(null)} title="Nuevo Gasto">
-        <TransactionForm
-          initialType="expense"
-          state={state}
-          dispatch={dispatch}
-          onClose={() => setTxModal(null)}
-        />
-      </Modal>
-      <Modal open={txModal === "income"} onClose={() => setTxModal(null)} title="Nuevo Ingreso">
-        <TransactionForm
-          initialType="income"
-          state={state}
-          dispatch={dispatch}
-          onClose={() => setTxModal(null)}
-        />
-      </Modal>
+      {txModal && <Modal open onClose={() => setTxModal(null)} title={txModal.editing ? "Editar ingreso" : txModal.type === "income" ? "Nuevo ingreso" : "Nuevo gasto"}>
+        <TransactionForm initialType={txModal.type} preferredAccountId={txModal.accountId} lockType={txModal.lockType} editing={txModal.editing} state={state} dispatch={dispatch} onClose={() => setTxModal(null)}/>
+      </Modal>}
     </>
   );
 }
