@@ -68,3 +68,16 @@ select option { background: var(--card); color: var(--text); }
 .ff-categories li button { padding: 5px 6px; border: 0; background: transparent; color: var(--brand); font-size: .77rem; min-height: 32px; }
 @media (min-width: 760px) { .ff-stack { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 360px) { .ff-mark { width: 33px; height: 33px; } .ff-header-controls select { width: 104px; } }
+
+/* iOS can zoom on focus below 16px. Keep the viewport zoomable by gesture.
+   The override also covers legacy forms that set a smaller inline font. */
+@media (max-width: 767px), (pointer: coarse) {
+  :is(input:not([type="button"], [type="submit"], [type="reset"]), select, textarea, [contenteditable]:not([contenteditable="false"])) {
+    font-size: max(16px, var(--ff-mobile-field-size, 1rem)) !important;
+  }
+  .ff-header-controls select {
+    width: auto;
+    max-width: min(45vw, 13rem);
+    text-overflow: ellipsis;
+  }
+}

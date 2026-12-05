@@ -193,7 +193,7 @@ function TransactionForm({ initialType = "expense", state, dispatch, onClose, ed
             id={`${id}-amount`} type="text" inputMode="decimal" value={amount}
             onChange={e => { setAmount(e.target.value); setError(""); }}
             placeholder="0"
-            style={{ ...inputStyle, paddingLeft:30, fontSize:22, fontWeight:800, color:C.text }}
+            style={{ ...inputStyle, paddingLeft:30, fontSize:22, "--ff-mobile-field-size":"22px", fontWeight:800, color:C.text }}
           />
         </div>
       </div>
